@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pneumatic Protocol — in-browser simulation</title>
+<meta name="description" content="Capsules in tubes versus packet switching: an honestly labelled in-browser simulation mirroring the Pneumatic Protocol contract rules at illustrative scale.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='12' width='26' height='8' rx='4' fill='%230f766e'/%3E%3Crect x='14' y='12' width='4' height='8' fill='%23f5efe2'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --paper:#f5efe2; --card:#fffdf6; --ink:#1c2b33; --muted:#5b6b72;
+    --line:#d8cdb4; --brass:#b07d2b; --teal:#0f766e; --teal-dark:#0a524c;
+    --jam:#b3261e; --amber:#9a6206; --focus:#7c4a03;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:ui-sans-system,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.5;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 20px 56px}
+  header{border-bottom:3px double var(--brass);padding-bottom:16px;margin-bottom:18px}
+  .kicker{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--amber);margin:0 0 6px}
+  h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(1.9rem,4.5vw,3rem);
+    line-height:1.08;margin:0 0 8px;font-weight:600}
+  .lede{max-width:72ch;margin:0;color:#33454e}
+  .honest{
+    margin-top:14px;background:#fdf3d8;border:1px solid var(--brass);border-left:6px solid var(--brass);
+    border-radius:var(--radius);padding:10px 14px;font-size:.95rem;
+  }
+  .honest strong{color:var(--amber)}
+  h2{font-family:Georgia,"Times New Roman",serif;font-weight:600;margin:28px 0 10px}
+  h3{margin:0 0 6px;font-size:1rem}
+  p{margin:0 0 10px}
+  a{color:var(--teal-dark)}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+
+  /* Controls */
+  .controls{
+    display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-end;
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:14px 16px;margin-bottom:16px;
+  }
+  fieldset{border:0;margin:0;padding:0;min-width:0}
+  legend{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.72rem;
+    letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:0;margin-bottom:6px}
+  .seg{display:flex;flex-wrap:wrap;gap:0;border:1px solid var(--ink);border-radius:8px;overflow:hidden}
+  .seg label{position:relative;cursor:pointer}
+  .seg input{position:absolute;opacity:0;inset:0;cursor:pointer}
+  .seg span{display:block;padding:7px 12px;font-size:.92rem;background:var(--card)}
+  .seg label + label span{border-left:1px solid var(--line)}
+  .seg input:checked + span{background:var(--ink);color:var(--paper);font-weight:600}
+  .seg input:focus-visible + span{outline:3px solid var(--focus);outline-offset:-3px}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button,select{
+    font:inherit;font-size:.94rem;background:var(--card);color:var(--ink);
+    border:1px solid var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer;
+  }
+  button.primary{background:var(--teal);border-color:var(--teal-dark);color:#fff;font-weight:600}
+  button:hover{filter:brightness(.97)}
+  button:active{transform:translateY(1px)}
+  .check{display:flex;gap:8px;align-items:center;font-size:.94rem;cursor:pointer;padding-bottom:8px}
+  .check input{width:18px;height:18px;accent-color:var(--teal)}
+  .keys{font-size:.85rem;color:var(--muted);margin:0 0 16px}
+  kbd{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em;background:var(--card);
+    border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px}
+
+  /* Stage + sidebar */
+  .stage-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+  @media (max-width:900px){.stage-grid{grid-template-columns:1fr}}
+  .stage{
+    position:relative;background:var(--card);border:1px solid var(--line);
+    border-radius:var(--radius);padding:8px;
+  }
+  .stage svg{display:block;width:100%;height:auto}
+  #loading{
+    position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;
+    align-items:center;justify-content:center;background:var(--card);
+    border-radius:var(--radius);z-index:3;text-align:center;padding:24px;
+  }
+  #loading[hidden]{display:none}
+  .spinner{width:38px;height:38px;border-radius:50%;border:4px solid var(--line);
+    border-top-color:var(--teal);animation:spin 0.9s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .statusline{
+    display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;
+    border-top:1px solid var(--line);padding:10px 8px 4px;font-size:.95rem;
+  }
+  .statusline .tick{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700}
+  #run-status{font-weight:600}
+  .sidebar{display:flex;flex-direction:column;gap:16px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .panel h2{margin:0 0 10px;font-size:1.15rem}
+  .counters{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+  .counters li{border-left:4px solid var(--teal);padding-left:10px;font-size:.96rem}
+  .counters li.warn{border-left-color:var(--jam)}
+  .counters li.idle{border-left-color:var(--line)}
+  .counters b{font-family:ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .pressurebar{height:10px;border:1px solid var(--ink);border-radius:5px;overflow:hidden;background:#eee5cf;margin-top:5px}
+  .pressurebar > div{height:100%;background:repeating-linear-gradient(45deg,var(--teal) 0 8px,var(--teal-dark) 8px 16px);width:100%}
+  .queues{list-style:none;margin:0;padding:0;font-size:.93rem;display:flex;flex-direction:column;gap:5px}
+  .queues .qcount{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700}
+  .log{list-style:none;margin:0;padding:0;font-size:.9rem;display:flex;flex-direction:column;gap:6px}
+  .log li{border-bottom:1px dotted var(--line);padding-bottom:5px}
+  .log .lt{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--muted);font-size:.82em;margin-right:6px}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:.9rem;margin-top:12px;
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px}
+  .legend .sw{display:inline-block;vertical-align:middle;margin-right:7px}
+  .rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .rule{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .rule p{font-size:.94rem;color:#33454e}
+  footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted);font-size:.9rem}
+  .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* SVG scene */
+  .tube-outer{stroke:#c9b98f;stroke-width:17;stroke-linecap:round;fill:none}
+  .tube-inner{stroke:#efe6cf;stroke-width:10;stroke-linecap:round;fill:none}
+  .tube-inner.occupied{stroke:#bfe3dd}
+  .tube-centre{stroke:#a68d55;stroke-width:1.6;stroke-dasharray:5 7;fill:none}
+  .tube-jam{stroke:url(#hatch);stroke-width:15;stroke-linecap:round;fill:none;opacity:.9}
+  .jam-label{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;font-weight:700;fill:var(--jam)}
+  .station-ring{fill:var(--card);stroke:var(--ink);stroke-width:2.4}
+  .station-core{fill:var(--brass)}
+  .station-name{font-family:Georgia,serif;font-size:17px;font-weight:700;fill:var(--ink)}
+  .station-sub{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;fill:var(--muted);letter-spacing:.08em}
+  .queue-chip{fill:#fff;stroke:var(--ink);stroke-width:1.3}
+  .queue-chip.urgent{fill:#fde68a}
+  .queue-badge{fill:var(--ink)}
+  .queue-badge-text{fill:var(--paper);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;font-weight:700}
+  .diverter-flap{fill:var(--amber);stroke:var(--ink);stroke-width:1.4;transition:transform .45s ease}
+  .diverter-label{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;fill:var(--amber);font-weight:700}
+  .entity{transition:transform .13s linear}
+  .capsule-body{fill:var(--teal);stroke:var(--teal-dark);stroke-width:1.6}
+  .capsule-band{fill:var(--paper)}
+  .capsule-urgent{fill:#f59e0b;stroke:#92400e}
+  .packet-body{fill:#33566b;stroke:#1c2b33;stroke-width:1.3}
+  .packet-urgent{fill:#f59e0b;stroke:#92400e}
+  .entity-text{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10px;font-weight:700;fill:#fff}
+  .entity.stuck .capsule-body{fill:var(--jam);stroke:#7f1d1d}
+  .stuck-mark{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;font-weight:800;fill:var(--jam)}
+
+  body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after{
+    animation:none !important; transition:none !important; scroll-behavior:auto !important;
+  }
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">Crazy slate 8 · tube transport for messages</p>
+    <h1>Pneumatic Protocol</h1>
+    <p class="lede">Whole messages travel as capsules through tubes — one capsule per tube
+      segment, queues at stations, diverters at junctions, jams that stick capsules fast —
+      benchmarked honestly against packet switching on identical seeded demand.</p>
+    <p class="honest"><strong>In-browser simulation, illustrative scale.</strong>
+      This page mirrors the rules in <code>CONTRACT.md</code> in JavaScript so you can watch
+      the mechanics. It is not a measurement: benchmark numbers come from the Python core
+      (<code>pneumatic/</code>) and are published with the bench results, whichever way they fall.</p>
+  </header>
+
+  <div class="controls" aria-label="Simulation controls">
+    <fieldset>
+      <legend>Policy — same demand replayed</legend>
+      <div class="seg" id="policy-seg">
+        <label><input type="radio" name="policy" value="pneumatic" checked><span>Pneumatic</span></label>
+        <label><input type="radio" name="policy" value="pneumatic_priority"><span>Pneumatic + priority</span></label>
+        <label><input type="radio" name="policy" value="packet"><span>Packet</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Scenario</legend>
+      <div class="seg" id="scenario-seg">
+        <label><input type="radio" name="scenario" value="steady" checked><span>Steady</span></label>
+        <label><input type="radio" name="scenario" value="contention"><span>Contention</span></label>
+        <label><input type="radio" name="scenario" value="blockage"><span>Blockage</span></label>
+        <label><input type="radio" name="scenario" value="mixed"><span>Mixed urgent + bulk</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Run</legend>
+      <div class="btnrow">
+        <button type="button" id="btn-play" class="primary" aria-pressed="false">Pause</button>
+        <button type="button" id="btn-step">Step 1 tick</button>
+        <button type="button" id="btn-reset">Reset</button>
+        <label class="visually-hidden" for="speed">Simulation speed</label>
+        <select id="speed" aria-label="Simulation speed">
+          <option value="0.5">0.5× speed</option>
+          <option value="1" selected>1× speed</option>
+          <option value="2">2× speed</option>
+          <option value="4">4× speed</option>
+        </select>
+      </div>
+    </fieldset>
+    <label class="check" for="reduced-motion">
+      <input type="checkbox" id="reduced-motion"> Reduce motion
+    </label>
+  </div>
+  <p class="keys">Keyboard: <kbd>P</kbd> pause / play · <kbd>S</kbd> step one tick ·
+    <kbd>R</kbd> reset · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> switch policy.
+    Every control above is also reachable with <kbd>Tab</kbd>.</p>
+
+  <div class="stage-grid">
+    <section class="stage" aria-label="Tube network visualisation">
+      <div id="loading" role="status">
+        <div class="spinner" aria-hidden="true"></div>
+        <p><strong>Loading the tube network…</strong><br>
+        Pressurising tubes, seating diverters, generating seeded demand.</p>
+      </div>
+      <div id="viz" tabindex="0" role="img"
+        aria-label="Diagram of six stations joined by pneumatic tubes. Capsules travel inside tubes, queue at stations, and can be stuck by a jammed segment. Live counters beside the diagram state the same information in words.">
+        <svg id="scene" viewBox="0 0 980 540" aria-hidden="true" focusable="false">
+          <defs>
+            <pattern id="hatch" width="10" height="10" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+              <rect width="10" height="10" fill="#f6d5d2"></rect>
+              <rect width="5" height="10" fill="#b3261e"></rect>
+            </pattern>
+          </defs>
+          <g id="layer-tubes"></g>
+          <g id="layer-entities"></g>
+          <g id="layer-stations"></g>
+        </svg>
+      </div>
+      <div class="statusline">
+        <span class="tick" id="tick-label">tick 0</span>
+        <span id="run-status" role="status">Starting…</span>
+        <span id="demand-label"></span>
+      </div>
+      <p class="visually-hidden" id="aria-summary" aria-live="polite"></p>
+      <noscript><p><strong>JavaScript is off.</strong> This demo is an in-browser simulation
+        and needs JavaScript to run; the rules it mirrors are written out in CONTRACT.md.</p></noscript>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel" aria-labelledby="counters-h">
+        <h2 id="counters-h">Counters, in words</h2>
+        <ul class="counters" id="counters"></ul>
+        <div class="pressurebar" aria-hidden="true"><div id="pressure-fill"></div></div>
+      </section>
+      <section class="panel" aria-labelledby="queues-h">
+        <h2 id="queues-h">Station queues</h2>
+        <ul class="queues" id="queues"></ul>
+      </section>
+      <section class="panel" aria-labelledby="log-h">
+        <h2 id="log-h">Event log</h2>
+        <ul class="log" id="log"></ul>
+      </section>
+    </aside>
+  </div>
+
+  <div class="legend" aria-label="Legend">
+    <span><svg class="sw" width="34" height="14" aria-hidden="true"><rect x="1" y="2" width="32" height="10" rx="5" fill="#0f766e" stroke="#0a524c"/><rect x="15" y="2" width="4" height="10" fill="#f5efe2"/></svg>Capsule = one whole message</span>
+    <span><svg class="sw" width="16" height="14" aria-hidden="true"><rect x="2" y="1" width="12" height="12" fill="#33566b" stroke="#1c2b33"/></svg>Square = one packet of a split message</span>
+    <span><strong>!</strong> = urgent</span>
+    <span><svg class="sw" width="34" height="14" aria-hidden="true"><rect x="1" y="2" width="32" height="10" fill="#f6d5d2" stroke="#b3261e"/><text x="17" y="11" text-anchor="middle" font-size="8" font-weight="bold" fill="#b3261e">JAM</text></svg>Hatched tube + “JAMMED” label = blocked segment</span>
+    <span><strong>✕</strong> over a capsule = stuck inside the jam</span>
+    <span>Numbered badge at a station = how many are queueing there</span>
+    <span>Amber flap = diverter, pointing where it last routed a capsule</span>
+  </div>
+
+  <h2>Rules this demo mirrors</h2>
+  <div class="rules">
+    <article class="rule">
+      <h3>Pneumatic: physical exclusivity</h3>
+      <p>A capsule is a whole, indivisible message. It occupies its tube segment alone for the
+        entire traversal — no interleaving, no preemption — and queues FIFO at stations.
+        Diverters route by shortest path and recompute when a segment jams. Shared air pressure
+        means pushing many capsules at once slows every capsule: parallelism has a physical cost.</p>
+    </article>
+    <article class="rule">
+      <h3>Pneumatic + priority</h3>
+      <p>Same tubes, but urgent capsules (marked <strong>!</strong>) jump station queues.
+        Aging protects bulk traffic: a capsule that has waited long enough stops being jumped,
+        so nothing starves forever. Try the <em>Mixed urgent + bulk</em> scenario under both
+        pneumatic policies and compare the latency counter.</p>
+    </article>
+    <article class="rule">
+      <h3>Packet: statistical sharing</h3>
+      <p>Messages split into packets that share segments, pay per-packet overhead at stations,
+        and reassemble only when the slowest packet arrives. A jam drops the packets inside it;
+        they are retransmitted and counted. Watch the retransmission and reassembly counters
+        in the <em>Blockage</em> scenario.</p>
+    </article>
+    <article class="rule">
+      <h3>Identical demand, honest limits</h3>
+      <p>Demand and the jam schedule are generated from a fixed seed before a run starts, so
+        switching policy replays exactly the same messages — the demand fingerprint under the
+        diagram stays identical. This is a small illustrative network, not the benchmark:
+        no result on this page is a measured claim about either policy.</p>
+    </article>
+  </div>
+
+  <footer>
+    <p>Pneumatic Protocol — simulation only, labelled everywhere. Zero external resources:
+      this page is one self-contained file. See <code>CONTRACT.md</code> for the binding
+      model and <code>SPEC.md</code> (Slice B) for the full specification.</p>
+  </footer>
+</div>
+<script>
+"use strict";
+/* Pneumatic Protocol — in-browser simulation (illustrative scale).
+   Mirrors CONTRACT.md: exclusive segments, station FIFO queues, diverter
+   shortest-path routing recomputed on blockage, pressure coupling, packet
+   baseline with overhead / reassembly / counted retransmission.
+   Demand + jam schedule are seeded and generated before the run, so every
+   policy replays identical demand. No benchmark numbers are shown here. */
+
+const SEED = 42;
+const TICK_CAP = 2400;
+const PACKET_EDGE_CAP = 4;      // packets that may share one segment
+const AGING_TICKS = 40;         // bulk wait after which priority stops jumping it
+
+const STATIONS = {
+  A:{name:"Alpha",   x:120, y:105},
+  B:{name:"Bravo",   x:120, y:435},
+  C:{name:"Central", x:395, y:270},
+  D:{name:"Delta",   x:660, y:105},
+  E:{name:"Echo",    x:660, y:435},
+  F:{name:"Foxtrot", x:870, y:270}
+};
+const EDGE_PAIRS = [["A","B"],["A","C"],["B","C"],["C","D"],["C","E"],["C","F"],["D","E"],["D","F"],["E","F"]];
+const EDGES = EDGE_PAIRS.map(([a,b])=>{
+  const dx=STATIONS[b].x-STATIONS[a].x, dy=STATIONS[b].y-STATIONS[a].y;
+  const dist=Math.hypot(dx,dy);
+  return {id:a+b, a, b, dist, travel:Math.max(5,Math.round(dist/36)),
+          angle:Math.atan2(dy,dx)*180/Math.PI,
+          mx:(STATIONS[a].x+STATIONS[b].x)/2, my:(STATIONS[a].y+STATIONS[b].y)/2};
+});
+const EDGE_BY_ID = Object.fromEntries(EDGES.map(e=>[e.id,e]));
+const ADJ = {};
+for (const id of Object.keys(STATIONS)) ADJ[id]=[];
+for (const e of EDGES){ ADJ[e.a].push({to:e.b,edge:e}); ADJ[e.b].push({to:e.a,edge:e}); }
+
+const SCENARIOS = {
+  steady:    {label:"Steady",              count:30, interval:7, hot:0,    jamEvery:0,   jamDur:18, mixed:false,
+              blurb:"Light, even demand between random stations; one jam late in the run."},
+  contention:{label:"Contention",          count:30, interval:4, hot:0.72, jamEvery:0,   jamDur:18, mixed:false,
+              blurb:"A hot station pair (Alpha to Foxtrot) floods the central tubes."},
+  blockage:  {label:"Blockage",            count:32, interval:5, hot:0.25, jamEvery:55,  jamDur:20, mixed:false,
+              blurb:"Jam-prone tubes: segments block again and again; capsules stick, packets drop."},
+  mixed:     {label:"Mixed urgent + bulk", count:30, interval:5, hot:0.35, jamEvery:110, jamDur:20, mixed:true,
+              blurb:"Small urgent messages mixed with large bulk ones — where priority should show."}
+};
+const POLICIES = {
+  pneumatic:{label:"Pneumatic"},
+  pneumatic_priority:{label:"Pneumatic + priority"},
+  packet:{label:"Packet"}
+};
+
+/* ---------- deterministic RNG + demand (identical across policies) ---------- */
+function mulberry32(seed){
+  let t = seed >>> 0;
+  return function(){
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function generateDemand(scenarioKey){
+  const cfg = SCENARIOS[scenarioKey];
+  const rnd = mulberry32(SEED * 1000 + scenarioKey.length * 77 + cfg.count);
+  const ids = Object.keys(STATIONS);
+  const demand = [];
+  for (let i=0;i<cfg.count;i++){
+    let src, dst;
+    if (rnd() < cfg.hot){ src="A"; dst="F"; }
+    else {
+      src = ids[Math.floor(rnd()*ids.length)];
+      do { dst = ids[Math.floor(rnd()*ids.length)]; } while (dst===src);
+    }
+    let size, urgent=false;
+    if (cfg.mixed){
+      urgent = (i % 3 === 0);
+      size = urgent ? 1 : 3;
+    } else {
+      size = 1 + Math.floor(rnd()*2);           // 1..2
+      urgent = rnd() < 0.12;
+    }
+    demand.push({id:i+1, src, dst, size, urgent,
+                 spawn: 2 + i*cfg.interval + Math.floor(rnd()*3)});
+  }
+  // Jam schedule: same for every policy in this scenario.
+  const jrnd = mulberry32(SEED * 31 + cfg.count * 7);
+  const jamEdges = ["AC","BC","CD","CE","CF","DF","EF"];
+  const jams = [];
+  if (cfg.jamEvery > 0){
+    for (let t=34; t<620; t+=cfg.jamEvery){
+      jams.push({start:t+Math.floor(jrnd()*10),
+                 edge:jamEdges[Math.floor(jrnd()*jamEdges.length)],
+                 dur:cfg.jamDur});
+    }
+  } else {
+    jams.push({start:120, edge:jamEdges[Math.floor(jrnd()*jamEdges.length)], dur:cfg.jamDur});
+  }
+  return {demand, jams};
+}
+function fingerprint(demand){
+  let h = 2166136261;
+  const s = demand.map(m=>[m.src,m.dst,m.size,m.urgent?1:0,m.spawn].join("")).join("|");
+  for (let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h,16777619); }
+  return (h>>>0).toString(16).padStart(8,"0");
+}
+
+/* ---------- routing: diverter shortest path, avoiding jammed segments ---------- */
+function nextHop(from, dst, jammed){
+  if (from===dst) return null;
+  const dist={}, prev={}, seen=new Set();
+  for (const id of Object.keys(STATIONS)) dist[id]=Infinity;
+  dist[from]=0;
+  while (true){
+    let u=null, best=Infinity;
+    for (const id of Object.keys(STATIONS))
+      if (!seen.has(id) && dist[id]<best){ best=dist[id]; u=id; }
+    if (u===null || u===dst) break;
+    seen.add(u);
+    for (const {to,edge} of ADJ[u]){
+      if (jammed.has(edge.id)) continue;              // diverter routes around the jam
+      const nd = dist[u] + edge.travel;
+      if (nd < dist[to]){ dist[to]=nd; prev[to]={from:u,edge}; }
+    }
+  }
+  if (!prev[dst]) return null;                        // no open path: queue and wait
+  let cur=dst;
+  while (prev[cur].from !== from) cur = prev[cur].from;
+  return {to:cur, edge:prev[cur].edge};
+}
+
+/* ---------- simulation state ---------- */
+let policy="pneumatic", scenario="steady";
+let S=null, running=true, speed=1, reducedMotion=false, timer=null;
+
+function reset(announce){
+  const {demand,jams} = generateDemand(scenario);
+  S = {
+    tick:0, demand, jams, fingerprint:fingerprint(demand),
+    messages: demand.map(m=>({...m, deliveredTick:null, packetsArrived:0,
+                              packetsTotal: policy==="packet" ? m.size*2 : 1})),
+    spawnIdx:0, queues:Object.fromEntries(Object.keys(STATIONS).map(id=>[id,[]])),
+    transit:[], jammed:new Map(),          // edgeId -> tick it clears
+    delivered:0, latencies:[], reroutes:0, retransmissions:0,
+    stuckTicks:0, queueWaitTotal:0, queueWaitCount:0,
+    log:[], complete:false, capped:false,
+    diverter:{C:"—", F:"—"}
+  };
+  logEvent("Run ready: "+POLICIES[policy].label+" policy, "+SCENARIOS[scenario].label+
+           " scenario, seed "+SEED+", "+demand.length+" messages of identical seeded demand.");
+  if (announce) setStatus(announce);
+  renderAll();
+}
+function logEvent(text){
+  S.log.unshift({tick:S.tick, text});
+  if (S.log.length>7) S.log.pop();
+}
+function setStatus(text){ document.getElementById("run-status").textContent=text; }
+
+function spawnDue(){
+  while (S.spawnIdx < S.messages.length && S.messages[S.spawnIdx].spawn <= S.tick){
+    const m = S.messages[S.spawnIdx++];
+    const n = policy==="packet" ? m.size*2 : 1;
+    for (let i=0;i<n;i++){
+      S.queues[m.src].push({
+        msgId:m.id, kind: policy==="packet" ? "packet":"capsule",
+        packetIdx:i, packetsTotal:n, src:m.src, dst:m.dst, size:m.size,
+        urgent:m.urgent, arrival:m.spawn, station:m.src, edge:null,
+        from:null, to:null, progress:0, waitStart:S.tick, plannedNext:null,
+        overheadUntil:0, stuck:false
+      });
+    }
+  }
+}
+function jamEvents(){
+  for (const j of S.jams){
+    if (j.start===S.tick && !S.jammed.has(j.edge)){
+      S.jammed.set(j.edge, S.tick + j.dur);
+      const e=EDGE_BY_ID[j.edge];
+      logEvent("✕ JAM: tube "+STATIONS[e.a].name+"–"+STATIONS[e.b].name+
+               " blocked for "+j.dur+" ticks.");
+      if (policy==="packet"){
+        // Packets inside a jam are dropped and retransmitted (counted).
+        for (const ent of [...S.transit]){
+          if (ent.edge.id===j.edge){
+            S.transit.splice(S.transit.indexOf(ent),1);
+            ent.edge=null; ent.progress=0; ent.station=ent.from;
+            ent.plannedNext=null; ent.waitStart=S.tick; ent.overheadUntil=S.tick+1;
+            S.queues[ent.from].push(ent);
+            S.retransmissions++;
+            logEvent("Packet "+(ent.packetIdx+1)+"/"+ent.packetsTotal+" of message #"+ent.msgId+
+                     " dropped in the jam — retransmission #"+S.retransmissions+" queued at "+
+                     STATIONS[ent.from].name+".");
+          }
+        }
+      }
+    }
+  }
+  for (const [edgeId,until] of [...S.jammed]){
+    if (S.tick>=until){
+      S.jammed.delete(edgeId);
+      const e=EDGE_BY_ID[edgeId];
+      logEvent("✓ Jam cleared: tube "+STATIONS[e.a].name+"–"+STATIONS[e.b].name+" open again.");
+    }
+  }
+}
+function pressureFactor(){
+  if (policy==="packet") return 1;
+  const active=S.transit.length;
+  return Math.max(0.5, 1/(1+0.10*Math.max(0,active-1)));
+}
+function moveTransit(){
+  const pf=pressureFactor();
+  const sharing={};
+  for (const ent of S.transit) sharing[ent.edge.id]=(sharing[ent.edge.id]||0)+1;
+  const arrived=[];
+  for (const ent of S.transit){
+    if (policy!=="packet" && S.jammed.has(ent.edge.id)){
+      ent.stuck=true; S.stuckTicks++;                 // capsule stuck inside the jam
+      continue;
+    }
+    ent.stuck=false;
+    let step;
+    if (policy==="packet"){
+      step=(1/ent.edge.travel)*1.18/Math.sqrt(sharing[ent.edge.id]);
+    } else {
+      step=(1/ent.edge.travel)*pf/(0.85+0.15*ent.size);
+    }
+    ent.progress+=step;
+    if (ent.progress>=1) arrived.push(ent);
+  }
+  for (const ent of arrived){
+    S.transit.splice(S.transit.indexOf(ent),1);
+    const at=ent.to; ent.edge=null; ent.progress=0; ent.plannedNext=null;
+    if (at===ent.dst){
+      const m=S.messages[ent.msgId-1];
+      if (policy==="packet"){
+        m.packetsArrived++;
+        if (m.packetsArrived<m.packetsTotal){
+          logEvent("Message #"+m.id+" reassembling at "+STATIONS[at].name+": "+
+                   m.packetsArrived+"/"+m.packetsTotal+" packets in, waiting for the slowest.");
+          continue;
+        }
+      }
+      m.deliveredTick=S.tick; S.delivered++;
+      const lat=S.tick-m.spawn; S.latencies.push(lat);
+      logEvent("✓ Delivered message #"+m.id+" "+STATIONS[m.src].name+" → "+STATIONS[m.dst].name+
+               (m.urgent?" (urgent)":"")+" in "+lat+" ticks.");
+    } else {
+      ent.station=at; ent.waitStart=S.tick;
+      ent.overheadUntil = policy==="packet" ? S.tick+1 : 0;  // per-packet station overhead
+      S.queues[at].push(ent);
+    }
+  }
+}
+function queueOrder(queue){
+  if (policy!=="pneumatic_priority") return queue;   // FIFO
+  return [...queue].sort((x,y)=>{
+    const rank=e=> (e.urgent || (S.tick-e.waitStart)>AGING_TICKS) ? 0 : 1;
+    return rank(x)-rank(y) || x.waitStart-y.waitStart || x.msgId-y.msgId;
+  });
+}
+function departures(){
+  const occupied=new Set(S.transit.map(e=>e.edge.id));
+  const sharing={};
+  for (const ent of S.transit) sharing[ent.edge.id]=(sharing[ent.edge.id]||0)+1;
+  for (const stationId of Object.keys(STATIONS)){
+    const queue=S.queues[stationId];
+    if (!queue.length) continue;
+    const ordered=queueOrder(queue);
+    if (policy==="packet"){
+      for (const ent of ordered){
+        if (S.tick<ent.overheadUntil) continue;
+        const hop=nextHop(stationId,ent.dst,S.jammed);
+        if (!hop) continue;
+        if (ent.plannedNext && ent.plannedNext!==hop.to) S.reroutes++;
+        ent.plannedNext=hop.to;
+        if ((sharing[hop.edge.id]||0)>=PACKET_EDGE_CAP) continue;
+        queue.splice(queue.indexOf(ent),1);
+        depart(ent,stationId,hop);
+        sharing[hop.edge.id]=(sharing[hop.edge.id]||0)+1;
+      }
+    } else {
+      // Exclusive tubes + FIFO: only the head of the queue may depart.
+      // If its segment is occupied or jammed, everyone behind waits —
+      // head-of-line blocking is physical here, and shown as such.
+      const ent=ordered[0];
+      const hop=nextHop(stationId,ent.dst,S.jammed);
+      if (!hop) return_or_continue(stationId);
+      else {
+        if (ent.plannedNext && ent.plannedNext!==hop.to){
+          S.reroutes++;
+          logEvent("Diverter at "+STATIONS[stationId].name+" rerouted "+
+                   (ent.kind==="capsule"?"capsule":"packet")+" #"+ent.msgId+" via "+
+                   STATIONS[hop.to].name+" (reroute #"+S.reroutes+").");
+        }
+        ent.plannedNext=hop.to;
+        if (!occupied.has(hop.edge.id)){
+          queue.splice(queue.indexOf(ent),1);
+          depart(ent,stationId,hop);
+          occupied.add(hop.edge.id);
+        }
+      }
+    }
+  }
+  function return_or_continue(){ /* no open path: head waits, queue holds */ }
+}
+function depart(ent,from,hop){
+  S.queueWaitTotal += S.tick-ent.waitStart; S.queueWaitCount++;
+  ent.from=from; ent.to=hop.to; ent.edge=hop.edge; ent.progress=0; ent.stuck=false;
+  S.transit.push(ent);
+  if (from==="C"||from==="F"){
+    S.diverter[from]=STATIONS[hop.to].name;
+  }
+}
+function stepTick(){
+  if (!S || S.complete || S.capped) return;
+  S.tick++;
+  spawnDue();
+  jamEvents();
+  moveTransit();
+  departures();
+  if (S.delivered>=S.messages.length){
+    S.complete=true; running=false; syncPlayButton();
+    setStatus("Run complete — all "+S.messages.length+" messages delivered by tick "+S.tick+
+              ". Switch policy to replay the identical demand, or reset.");
+    logEvent("Run complete at tick "+S.tick+": "+S.delivered+"/"+S.messages.length+" delivered.");
+  } else if (S.tick>=TICK_CAP){
+    S.capped=true; running=false; syncPlayButton();
+    setStatus("Tick cap reached ("+TICK_CAP+"): "+(S.messages.length-S.delivered)+
+              " messages undelivered and counted, never silently dropped.");
+  } else if (running){
+    setStatus("Running — "+POLICIES[policy].label+" policy, "+SCENARIOS[scenario].label+" scenario.");
+  }
+  renderAll();
+}
+</script>
+<script>
+"use strict";
+/* Rendering + controls for the simulation above. */
+const SVGNS="http://www.w3.org/2000/svg";
+function el(tag,attrs,parent,text){
+  const n=document.createElementNS(SVGNS,tag);
+  for (const [k,v] of Object.entries(attrs||{})) n.setAttribute(k,v);
+  if (text!=null) n.textContent=text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+const tubeEls={}, stationEls={};
+function buildScene(){
+  const tubes=document.getElementById("layer-tubes");
+  for (const e of EDGES){
+    const a=STATIONS[e.a], b=STATIONS[e.b];
+    el("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,"class":"tube-outer"},tubes);
+    const inner=el("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,"class":"tube-inner"},tubes);
+    el("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,"class":"tube-centre"},tubes);
+    const jam=el("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,"class":"tube-jam",visibility:"hidden"},tubes);
+    const jdx=b.x-a.x, jdy=b.y-a.y, jlen=Math.hypot(jdx,jdy)||1;
+    const jamLabel=el("text",{x:e.mx+(-jdy/jlen)*20,y:e.my+(jdx/jlen)*20+4,"text-anchor":"middle","class":"jam-label",
+      visibility:"hidden"},tubes,"✕ JAMMED");
+    tubeEls[e.id]={inner,jam,jamLabel};
+  }
+  const layer=document.getElementById("layer-stations");
+  for (const [id,st] of Object.entries(STATIONS)){
+    const g=el("g",{},layer);
+    // queue chips sit to the left of left-side stations, right otherwise
+    const chips=el("g",{},g);
+    el("circle",{cx:st.x,cy:st.y,r:27,"class":"station-ring"},g);
+    el("circle",{cx:st.x,cy:st.y,r:9,"class":"station-core"},g);
+    const nameAbove = st.y<=270;
+    const nameY = nameAbove ? st.y-40 : st.y+52;
+    const subY  = nameAbove ? st.y-23 : st.y+69;
+    el("text",{x:st.x,y:nameY,"text-anchor":"middle","class":"station-name"},g,st.name);
+    el("text",{x:st.x,y:subY,"text-anchor":"middle","class":"station-sub"},g,"STATION "+id);
+    let flap=null, flapLabel=null;
+    if (id==="C"||id==="F"){
+      flap=el("path",{d:"M 0 -5 L 30 0 L 0 5 Z","class":"diverter-flap",
+        transform:"translate("+st.x+" "+st.y+")"},g);
+      flapLabel=el("text",{x:st.x,y:st.y+46,"text-anchor":"middle","class":"diverter-label"},g,
+        "diverter → —");
+    }
+    const badge=el("g",{visibility:"hidden"},g);
+    el("circle",{cx:st.x+24,cy:st.y-24,r:13,"class":"queue-badge"},badge);
+    const badgeText=el("text",{x:st.x+24,y:st.y-19,"text-anchor":"middle",
+      "class":"queue-badge-text"},badge,"0");
+    stationEls[id]={chips,badge,badgeText,flap,flapLabel};
+  }
+}
+function entityPos(ent){
+  const a=STATIONS[ent.from], b=STATIONS[ent.to];
+  const p=Math.min(1,Math.max(0,ent.progress));
+  // small lateral offset so sharing packets do not perfectly overlap
+  let ox=0, oy=0;
+  if (ent.kind==="packet"){
+    const lane=(ent.packetIdx%3)-1;
+    const dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy)||1;
+    ox=(-dy/len)*lane*7; oy=(dx/len)*lane*7;
+  }
+  return {x:a.x+(b.x-a.x)*p+ox, y:a.y+(b.y-a.y)*p+oy,
+          angle:Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI};
+}
+function renderEntities(){
+  const layer=document.getElementById("layer-entities");
+  layer.textContent="";
+  for (const ent of S.transit){
+    const {x,y,angle}=entityPos(ent);
+    const g=el("g",{"class":"entity"+(ent.stuck?" stuck":""),
+      transform:"translate("+x.toFixed(1)+" "+y.toFixed(1)+") rotate("+angle.toFixed(1)+")"},layer);
+    if (ent.kind==="capsule"){
+      const len=22+ent.size*8;
+      el("rect",{x:-len/2,y:-8,width:len,height:16,rx:8,
+        "class":"capsule-body"+(ent.urgent?" capsule-urgent":"")},g);
+      el("rect",{x:-2,y:-8,width:4,height:16,"class":"capsule-band"},g);
+      el("text",{x:0,y:3.5,"text-anchor":"middle","class":"entity-text"},g,
+        ent.urgent ? "!" : String(ent.msgId));
+    } else {
+      el("rect",{x:-8,y:-8,width:16,height:16,
+        "class":"packet-body"+(ent.urgent?" packet-urgent":"")},g);
+      el("text",{x:0,y:3.5,"text-anchor":"middle","class":"entity-text"},g,
+        ent.urgent ? "!" : String(ent.packetIdx+1));
+    }
+    if (ent.stuck){
+      el("text",{x:0,y:-14,"text-anchor":"middle","class":"stuck-mark",
+        transform:"rotate("+(-angle).toFixed(1)+")"},g,"✕ STUCK");
+    }
+  }
+}
+function renderStations(){
+  for (const [id,st] of Object.entries(STATIONS)){
+    const queue=S.queues[id], els=stationEls[id];
+    els.chips.textContent="";
+    const dir = st.x<300 ? -1 : 1;
+    queue.slice(0,8).forEach((ent,i)=>{
+      let cx, cy;
+      if (st.y===270){ cx=st.x+(i-Math.min(queue.length,8)/2+0.5)*17; cy=st.y+68; }
+      else { cx=st.x+dir*(44+i*17); cy=st.y+((i%2)?10:-10); }
+      el("rect",{x:cx-7,y:cy-7,width:14,height:14,rx:ent.kind==="capsule"?7:2,
+        "class":"queue-chip"+(ent.urgent?" urgent":"")},els.chips);
+      if (ent.urgent)
+        el("text",{x:cx,y:cy+4,"text-anchor":"middle","class":"entity-text",
+          fill:"#92400e"},els.chips,"!");
+    });
+    if (queue.length>0){
+      els.badge.setAttribute("visibility","visible");
+      els.badgeText.textContent=String(queue.length);
+    } else {
+      els.badge.setAttribute("visibility","hidden");
+    }
+    if (els.flapLabel){
+      els.flapLabel.textContent="diverter → "+S.diverter[id];
+      const target=Object.entries(STATIONS).find(([,s])=>s.name===S.diverter[id]);
+      if (target){
+        const ang=Math.atan2(target[1].y-st.y,target[1].x-st.x)*180/Math.PI;
+        els.flap.setAttribute("transform",
+          "translate("+st.x+" "+st.y+") rotate("+ang.toFixed(1)+")");
+      }
+    }
+  }
+  for (const e of EDGES){
+    const jammed=S.jammed.has(e.id);
+    const occupied=S.transit.some(ent=>ent.edge.id===e.id);
+    tubeEls[e.id].jam.setAttribute("visibility",jammed?"visible":"hidden");
+    tubeEls[e.id].jamLabel.setAttribute("visibility",jammed?"visible":"hidden");
+    tubeEls[e.id].inner.setAttribute("class","tube-inner"+(occupied&&!jammed?" occupied":""));
+  }
+}
+function fmt(n){ return Number.isInteger(n)?String(n):n.toFixed(1); }
+function renderCounters(){
+  const queued=Object.values(S.queues).reduce((n,q)=>n+q.length,0);
+  const stuck=S.transit.filter(e=>e.stuck).length;
+  const mean=S.latencies.length?S.latencies.reduce((a,b)=>a+b,0)/S.latencies.length:null;
+  const slowest=S.latencies.length?Math.max(...S.latencies):null;
+  const meanWait=S.queueWaitCount?S.queueWaitTotal/S.queueWaitCount:null;
+  const reassembling=S.messages.filter(m=>m.packetsArrived>0&&m.deliveredTick===null).length;
+  const pf=pressureFactor(), pct=Math.round(pf*100);
+  const unit=policy==="packet"?"packets":"capsules";
+  const items=[];
+  items.push({cls:"",html:"Delivered: <b>"+S.delivered+" of "+S.messages.length+"</b> messages"+
+    (S.complete?" — run complete ✓":S.capped?" — tick cap hit, remainder counted undelivered":"")+"."});
+  items.push({cls:mean===null?"idle":"",html:mean===null
+    ? "Latency: no message delivered yet, so no latency to report."
+    : "Mean latency: <b>"+fmt(mean)+" ticks</b> from spawn to delivery; slowest so far <b>"+slowest+" ticks</b>."});
+  items.push({cls:queued?"":"idle",html:"Queued now: <b>"+queued+" "+unit+"</b> waiting at stations"+
+    (meanWait===null?".":"; mean queue wait so far <b>"+fmt(meanWait)+" ticks</b>.")});
+  items.push({cls:"idle",html:"In tubes now: <b>"+S.transit.length+" "+unit+"</b> travelling"+
+    (policy==="packet"?" (segments shared, up to "+PACKET_EDGE_CAP+" packets each)":
+     " (each segment carries one capsule at a time)")+"."});
+  items.push({cls:stuck?"warn":"idle",html:stuck
+    ? "✕ Stuck in a jam: <b>"+stuck+" capsule"+(stuck===1?"":"s")+"</b> held fast; "+
+      S.stuckTicks+" stuck-ticks counted so far."
+    : "Stuck in a jam: <b>none</b> right now ("+S.stuckTicks+" stuck-ticks counted this run)."});
+  items.push({cls:S.jammed.size?"warn":"idle",html:S.jammed.size
+    ? "✕ Jammed segments: <b>"+[...S.jammed.keys()].map(id=>{
+        const e=EDGE_BY_ID[id];return STATIONS[e.a].name+"–"+STATIONS[e.b].name;}).join(", ")+
+      "</b> — diverters route around them."
+    : "Jammed segments: <b>none</b> — every tube is open."});
+  items.push({cls:"idle",html:"Diverter reroutes around jams: <b>"+S.reroutes+"</b>."});
+  if (policy==="packet"){
+    items.push({cls:S.retransmissions?"warn":"idle",html:"Retransmissions after jam drops: <b>"+
+      S.retransmissions+"</b>; messages reassembling: <b>"+reassembling+"</b>."});
+    items.push({cls:"idle",html:"Air pressure: not applicable — packets share bandwidth statistically, "+
+      "so sharing slows each packet instead of dropping a common pressure."});
+  } else {
+    items.push({cls:pct<75?"warn":"",html:"Air pressure: <b>"+pct+"%</b> — "+S.transit.length+
+      " capsule"+(S.transit.length===1?"":"s")+" sharing the air"+
+      (pct<100?", so every capsule is slowed.":", no slowdown yet.")});
+  }
+  document.getElementById("counters").innerHTML=
+    items.map(i=>'<li class="'+i.cls+'">'+i.html+"</li>").join("");
+  document.getElementById("pressure-fill").style.width=(policy==="packet"?100:pct)+"%";
+  document.getElementById("tick-label").textContent="tick "+S.tick;
+  document.getElementById("demand-label").textContent=
+    "seed "+SEED+" · demand fingerprint "+S.fingerprint+" (identical for every policy)";
+  // Station queues in words
+  document.getElementById("queues").innerHTML=Object.keys(STATIONS).map(id=>{
+    const q=S.queues[id];
+    if (!q.length) return "<li><strong>"+STATIONS[id].name+"</strong>: queue empty.</li>";
+    const heads=queueOrder(q).slice(0,3).map(e=>
+      "#"+e.msgId+(e.urgent?" urgent":"")+" → "+STATIONS[e.dst].name).join(", ");
+    return "<li><strong>"+STATIONS[id].name+"</strong>: <span class=\"qcount\">"+q.length+
+      "</span> waiting ("+heads+(q.length>3?", …":"")+").</li>";
+  }).join("");
+  document.getElementById("log").innerHTML=S.log.map(l=>
+    '<li><span class="lt">tick '+l.tick+"</span>"+l.text+"</li>").join("");
+  if (S.tick%10===0||S.complete){
+    document.getElementById("aria-summary").textContent=
+      "Tick "+S.tick+". Delivered "+S.delivered+" of "+S.messages.length+" messages. "+
+      queued+" "+unit+" queued, "+stuck+" stuck in a jam.";
+  }
+}
+function renderAll(){ renderEntities(); renderStations(); renderCounters(); }
+
+/* ---------- controls ---------- */
+const playBtn=document.getElementById("btn-play");
+function syncPlayButton(){
+  playBtn.textContent=running?"Pause":"Play";
+  playBtn.setAttribute("aria-pressed",running?"false":"true");
+}
+function restartTimer(){
+  if (timer) clearInterval(timer);
+  timer=setInterval(()=>{ if (running) stepTick(); }, Math.round(130/speed));
+}
+function setRunning(v){
+  if (S&&(S.complete||S.capped)&&v) return;
+  running=v; syncPlayButton();
+  setStatus(running
+    ? "Running — "+POLICIES[policy].label+" policy, "+SCENARIOS[scenario].label+" scenario."
+    : "Paused at tick "+S.tick+" — press Play or step one tick at a time.");
+}
+playBtn.addEventListener("click",()=>setRunning(!running));
+document.getElementById("btn-step").addEventListener("click",()=>{
+  setRunning(false); stepTick();
+  if (!S.complete&&!S.capped) setStatus("Stepped to tick "+S.tick+" (paused).");
+});
+document.getElementById("btn-reset").addEventListener("click",()=>{
+  reset("Reset to tick 0 — same seeded demand, "+POLICIES[policy].label+" policy.");
+  setRunning(!reducedMotion);
+});
+document.getElementById("speed").addEventListener("change",e=>{
+  speed=parseFloat(e.target.value); restartTimer();
+});
+document.querySelectorAll('input[name="policy"]').forEach(r=>{
+  r.addEventListener("change",()=>{
+    policy=r.value;
+    reset("Policy changed to "+POLICIES[policy].label+
+          " — identical seeded demand replayed from tick 0.");
+    setRunning(!reducedMotion);
+  });
+});
+document.querySelectorAll('input[name="scenario"]').forEach(r=>{
+  r.addEventListener("change",()=>{
+    scenario=r.value;
+    reset("Scenario changed to "+SCENARIOS[scenario].label+": "+SCENARIOS[scenario].blurb);
+    setRunning(!reducedMotion);
+  });
+});
+const rmBox=document.getElementById("reduced-motion");
+function applyReducedMotion(v,announce){
+  reducedMotion=v; rmBox.checked=v;
+  document.body.classList.toggle("reduced-motion",v);
+  if (announce) setStatus(v
+    ? "Reduced motion on: no transitions, and the run stays paused until you press Play or Step."
+    : "Reduced motion off.");
+}
+rmBox.addEventListener("change",()=>{
+  applyReducedMotion(rmBox.checked,true);
+  if (reducedMotion) setRunning(false);
+});
+document.addEventListener("keydown",e=>{
+  const t=e.target;
+  if (t&&(t.tagName==="INPUT"||t.tagName==="SELECT"||t.tagName==="TEXTAREA"||t.isContentEditable)) return;
+  if (e.metaKey||e.ctrlKey||e.altKey) return;
+  const k=e.key.toLowerCase();
+  if (k==="p"){ e.preventDefault(); setRunning(!running); }
+  else if (k==="s"){ e.preventDefault(); setRunning(false); stepTick(); }
+  else if (k==="r"){ e.preventDefault(); document.getElementById("btn-reset").click(); }
+  else if (k==="1"||k==="2"||k==="3"){
+    const values=["pneumatic","pneumatic_priority","packet"];
+    const radio=document.querySelector('input[name="policy"][value="'+values[Number(k)-1]+'"]');
+    if (radio&&!radio.checked){ radio.checked=true; radio.dispatchEvent(new Event("change")); }
+  }
+});
+
+/* ---------- init (loading state clears once the scene is built) ---------- */
+buildScene();
+const prefersReduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+applyReducedMotion(prefersReduced,false);
+reset(prefersReduced
+  ? "Loaded paused because your system prefers reduced motion — press Play or Step."
+  : "Running — "+POLICIES[policy].label+" policy, "+SCENARIOS[scenario].label+" scenario. "+
+    SCENARIOS[scenario].blurb);
+setRunning(!prefersReduced);
+if (prefersReduced) setStatus("Loaded paused because your system prefers reduced motion — press Play or Step.");
+restartTimer();
+requestAnimationFrame(()=>{
+  document.getElementById("loading").hidden=true;
+});
+</script>
+</body>
+</html>
