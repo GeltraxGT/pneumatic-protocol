@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Command-line interface for the Pneumatic Protocol simulation.
+
+Usage:
+    bin/pneumatic demo [--scenario S] [--seed N] [--ticks N] [--json]
+    bin/pneumatic bench [--seeds N,N,...] [--policies P,P,...]
+                        [--scenarios S,S,...] [--ticks N] [--out PATH]
+    bin/pneumatic sim [--policy P] [--scenario S] [--seed N]
+                      [--ticks N] [--json]
+
+``demo`` runs one seeded head-to-head (pneumatic vs packet switching)
+and narrates it in plain words. ``sim`` runs a single policy/scenario
+and prints its metrics. ``bench`` delegates to ``bench/bench.py``,
+which runs every policy x scenario over >= 5 seeds by default and
+writes ``bench/results.json``.
+
+Exit codes (shared with ``bench/bench.py``):
+    0  success
+    2  refusal: usage error, or the simulation core (Slice A) is
+       absent/incomplete -- nothing is fabricated in that case
+    1  runtime failure: the core raised or returned unusable metrics
+
+Run from a repository checkout: the CLI locates ``bench/bench.py``
+(and, through it, the ``pneumatic`` core package) relative to its own
+path, falling back to the current directory. Simulation only; see
+SPEC.md. Python standard library only.
+"""
+
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+# Kept in step with bench/bench.py; a test asserts the two agree.
+KNOWN_POLICIES = (
+    "pneumatic",
+    "pneumatic_priority",
+    "packet",
+    "packet_priority",
+)
+KNOWN_SCENARIOS = (
+    "light",
+    "steady",
+    "contention",
+    "burst",
+    "blockage",
+    "mixed",
+)
+
+DEMO_URL = "https://geltraxgt.github.io/pneumatic-protocol/"
+
+
+def find_root():
+    """Locate the repo root: this script's parent's parent, else cwd."""
+    candidates = [Path(__file__).resolve().parent.parent, Path.cwd()]
+    for candidate in candidates:
+        if (candidate / "bench" / "bench.py").is_file():
+            return candidate
+    return candidates[0]
+
+
+def load_bench(root):
+    """Load bench/bench.py as a module (it is not a package)."""
+    bench_path = root / "bench" / "bench.py"
+    if not bench_path.is_file():
+        raise RuntimeError(
+            "bench/bench.py not found under %s; run from a repository "
+            "checkout" % root
+        )
+    spec = importlib.util.spec_from_file_location("pneumatic_bench", bench_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _positive_int(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected an integer, got %r" % text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(
+            "expected a positive integer, got %d" % value
+        )
+    return value
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="pneumatic",
+        description=(
+            "Pneumatic Protocol: capsule-in-tube message transport, "
+            "benchmarked against packet switching. Simulation only; "
+            "see SPEC.md. Exit codes: 0 success, 2 refusal (usage "
+            "error or core absent), 1 runtime failure."
+        ),
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    demo = subparsers.add_parser(
+        "demo",
+        help="one seeded pneumatic-vs-packet head-to-head, in words",
+        description=(
+            "Run pneumatic and packet policies on identical seeded "
+            "demand for one scenario and compare them in plain words. "
+            "One seed is an illustration, not a conclusion; use "
+            "'bench' for >= 5 seeds. Web demo: " + DEMO_URL
+        ),
+    )
+    demo.add_argument("--scenario", choices=KNOWN_SCENARIOS,
+                      default="contention",
+                      help="scenario to run (default: %(default)s)")
+    demo.add_argument("--seed", type=int, default=42,
+                      help="demand seed, shared by both policies "
+                      "(default: %(default)s)")
+    demo.add_argument("--ticks", type=_positive_int, default=None,
+                      metavar="N",
+                      help="tick cap (default: the core's own default)")
+    demo.add_argument("--json", action="store_true",
+                      help="print machine-readable JSON instead of prose")
+
+    bench = subparsers.add_parser(
+        "bench",
+        help="all policies x scenarios x seeds -> bench/results.json",
+        description=(
+            "Delegate to bench/bench.py: every policy x scenario on "
+            "identical seeded demand, writing bench/results.json. "
+            "Refuses (exit 2, nothing written) if the core is absent."
+        ),
+    )
+    bench.add_argument("--seeds", default=None, metavar="N,N,...",
+                       help="comma-separated seeds (default: bench's "
+                       ">= 5-seed default)")
+    bench.add_argument("--policies", default=None, metavar="P,P,...",
+                       help="comma-separated policies (default: those "
+                       "the core advertises)")
+    bench.add_argument("--scenarios", default=None, metavar="S,S,...",
+                       help="comma-separated scenarios (default: the "
+                       "core's SCENARIOS)")
+    bench.add_argument("--ticks", type=_positive_int, default=None,
+                       metavar="N",
+                       help="tick cap per run (default: core default)")
+    bench.add_argument("--out", default=None, metavar="PATH",
+                       help="results path (default: bench/results.json)")
+
+    sim = subparsers.add_parser(
+        "sim",
+        help="run one policy/scenario and print its metrics",
+        description="Run a single simulation and print its metrics.",
+    )
+    sim.add_argument("--policy", choices=KNOWN_POLICIES, default="pneumatic",
+                     help="policy to run (default: %(default)s)")
+    sim.add_argument("--scenario", choices=KNOWN_SCENARIOS,
+                     default="contention",
+                     help="scenario to run (default: %(default)s)")
+    sim.add_argument("--seed", type=int, default=42,
+                     help="demand seed (default: %(default)s)")
+    sim.add_argument("--ticks", type=_positive_int, default=None,
+                     metavar="N",
+                     help="tick cap (default: the core's own default)")
+    sim.add_argument("--json", action="store_true",
+                     help="print machine-readable JSON instead of a table")
+
+    return parser
+
+
+def _fmt(value):
+    if value is None:
+        return "n/a"
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, float):
+        return "%.3f" % value
+    if isinstance(value, dict):
+        inner = ", ".join("%s=%s" % (k, _fmt(v)) for k, v in sorted(value.items()))
+        return "{" + inner + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_fmt(v) for v in value) + "]"
+    return str(value)
+
+
+def format_metrics(policy, scenario, seed, metrics, expected_order):
+    keys = [k for k in expected_order if k in metrics]
+    keys += sorted(k for k in metrics if k not in expected_order)
+    lines = [
+        "policy=%s scenario=%s seed=%d (simulation only)"
+        % (policy, scenario, seed)
+    ]
+    width = max((len(k) for k in keys), default=0)
+    for key in keys:
+        lines.append("  %-*s  %s" % (width, key, _fmt(metrics[key])))
+    missing = [k for k in expected_order if k not in metrics]
+    if missing:
+        lines.append(
+            "  note: core did not report: %s (shown as missing, not zero)"
+            % ", ".join(missing)
+        )
+    return "\n".join(lines)
+
+
+def _load_core_or_report(bench, root):
+    """Return (core, None) or (None, exit_code) after reporting."""
+    try:
+        return bench.load_core(root), None
+    except bench.CoreAbsentError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return None, 2
+    except bench.CoreBrokenError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return None, 1
+
+
+def cmd_sim(args, bench, root):
+    core, failure = _load_core_or_report(bench, root)
+    if failure is not None:
+        return failure
+    try:
+        metrics = bench.run_one(
+            core.simulate, args.policy, args.scenario, args.seed,
+            ticks=args.ticks,
+        )
+    except bench.BenchError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(
+            {
+                "policy": args.policy,
+                "scenario": args.scenario,
+                "seed": args.seed,
+                "ticks": args.ticks,
+                "simulation_only": True,
+                "metrics": metrics,
+            },
+            indent=2, sort_keys=True,
+        ))
+    else:
+        print(format_metrics(args.policy, args.scenario, args.seed,
+                             metrics, bench.EXPECTED_METRICS))
+    return 0
+
+
+def _demo_sentence(scenario, seed, pneumatic, packet):
+    """One honest sentence about this single seeded run, or None."""
+    p_lat = pneumatic.get("mean_latency")
+    k_lat = packet.get("mean_latency")
+    p_done = pneumatic.get("delivered")
+    k_done = packet.get("delivered")
+    if not isinstance(p_lat, (int, float)) or not isinstance(k_lat, (int, float)):
+        return None
+    if p_done == 0 or k_done == 0:
+        return (
+            "In this run at least one policy delivered nothing, so mean "
+            "latency is not comparable; look at delivered/undelivered "
+            "above instead."
+        )
+    if abs(p_lat - k_lat) < 1e-9:
+        verdict = "the two policies tied on mean latency"
+    elif p_lat < k_lat:
+        verdict = "pneumatic capsules arrived sooner on average"
+    else:
+        verdict = "packet switching arrived sooner on average"
+    return (
+        "On scenario %r with seed %d, %s (mean latency %s vs %s ticks). "
+        "That is one seeded run, not a conclusion: run 'bin/pneumatic "
+        "bench' for >= 5 seeds across all scenarios before believing it."
+        % (scenario, seed, verdict, _fmt(float(p_lat)), _fmt(float(k_lat)))
+    )
+
+
+def cmd_demo(args, bench, root):
+    core, failure = _load_core_or_report(bench, root)
+    if failure is not None:
+        print("web demo (when deployed): %s" % DEMO_URL, file=sys.stderr)
+        return failure
+    try:
+        pneumatic = bench.run_one(
+            core.simulate, "pneumatic", args.scenario, args.seed,
+            ticks=args.ticks,
+        )
+        packet = bench.run_one(
+            core.simulate, "packet", args.scenario, args.seed,
+            ticks=args.ticks,
+        )
+    except bench.BenchError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(
+            {
+                "scenario": args.scenario,
+                "seed": args.seed,
+                "ticks": args.ticks,
+                "simulation_only": True,
+                "web_demo": DEMO_URL,
+                "pneumatic": pneumatic,
+                "packet": packet,
+            },
+            indent=2, sort_keys=True,
+        ))
+        return 0
+
+    print("Pneumatic Protocol demo (simulation only)")
+    print(
+        "Same seeded demand, two ways to move it: whole capsules in "
+        "exclusive tubes vs packets sharing segments statistically."
+    )
+    print("scenario=%s seed=%d  web demo: %s" % (args.scenario, args.seed, DEMO_URL))
+    print("")
+    rows = (
+        ("delivered", "delivered"),
+        ("undelivered", "undelivered"),
+        ("mean_latency", "mean latency (ticks)"),
+        ("p95_latency", "p95 latency (ticks)"),
+        ("max_latency", "max latency (ticks)"),
+        ("throughput_per_tick", "throughput / tick"),
+        ("mean_queue_wait", "mean queue wait (ticks)"),
+        ("stuck_capsules", "stuck capsules"),
+        ("reroutes", "reroutes"),
+        ("retransmissions", "retransmissions"),
+        ("jain_fairness", "Jain fairness"),
+    )
+    print("%-24s %14s %14s" % ("metric", "pneumatic", "packet"))
+    for key, label in rows:
+        print("%-24s %14s %14s" % (label, _fmt(pneumatic.get(key)),
+                                   _fmt(packet.get(key))))
+    sentence = _demo_sentence(args.scenario, args.seed, pneumatic, packet)
+    if sentence:
+        print("")
+        print(sentence)
+    return 0
+
+
+def cmd_bench(args, bench, root):
+    forwarded = []
+    if args.seeds is not None:
+        forwarded += ["--seeds", args.seeds]
+    if args.policies is not None:
+        forwarded += ["--policies", args.policies]
+    if args.scenarios is not None:
+        forwarded += ["--scenarios", args.scenarios]
+    if args.ticks is not None:
+        forwarded += ["--ticks", str(args.ticks)]
+    if args.out is not None:
+        forwarded += ["--out", args.out]
+    return bench.main(forwarded, root=root)
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.print_help(sys.stderr)
+        return 2
+    root = find_root()
+    try:
+        bench = load_bench(root)
+    except Exception as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 1
+    if args.command == "sim":
+        return cmd_sim(args, bench, root)
+    if args.command == "demo":
+        return cmd_demo(args, bench, root)
+    if args.command == "bench":
+        return cmd_bench(args, bench, root)
+    parser.print_help(sys.stderr)  # pragma: no cover - argparse guards this
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
